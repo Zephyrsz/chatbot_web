@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>全双工语音对话</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <div class="app-frame">
+      <header class="topbar">
+        <div>
+          <h1 id="title">全双工语音对话</h1>
+        </div>
+        <div class="topbar-actions">
+          <button id="lang" type="button" class="status-pill" style="cursor:pointer">EN</button>
+          <div id="status-pill" class="status-pill">
+            <span class="status-dot"></span>
+            <span id="status-text">未连接</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="status-strip" aria-label="会话概览">
+        <div class="metric-card">
+          <div data-i18n="metricEndpoint">端点 · Endpoint</div>
+          <strong id="metric-endpoint" class="mono">—</strong>
+        </div>
+        <div class="metric-card">
+          <div data-i18n="metricSession">会话 · Session</div>
+          <strong id="metric-session">未连接</strong>
+        </div>
+        <div class="metric-card">
+          <div data-i18n="metricMic">麦克风 · Mic</div>
+          <strong id="metric-mic">空闲</strong>
+        </div>
+        <div class="metric-card">
+          <div data-i18n="metricOutput">输出音频 · Output</div>
+          <strong id="metric-output">等待中</strong>
+        </div>
+      </section>
+
+      <p id="banner" class="side-alert side-alert-error" role="alert" hidden style="margin-top:18px"></p>
+
+      <section class="main-grid">
+        <div class="left-column">
+          <section class="live-grid" aria-label="实时交互">
+            <article class="live-card live-card-user">
+              <div class="card-head">
+                <div>
+                  <p>Live transcript</p>
+                  <h2 data-i18n="liveUserTitle">正在聆听</h2>
+                </div>
+              </div>
+              <div class="live-card-body live-card-body-user live-card-body-stage">
+                <div class="role-stage">
+                  <span class="role-badge role-badge-user" data-i18n="userRole">你 · YOU</span>
+                  <div id="mascot-user" class="mascot mascot-user">
+                    <span class="mascot-ring" aria-hidden="true"></span>
+                    <div class="mascot-face" aria-hidden="true">
+                      <div class="mascot-eyes"><span></span><span></span></div>
+                      <span class="mascot-mouth"></span>
+                    </div>
+                    <span class="mascot-mic" aria-hidden="true"><span></span></span>
+                  </div>
+                </div>
+                <div class="live-copy">
+                  <div id="user-state" class="state-line">
+                    <span></span>
+                    <em data-i18n="userState">正在聆听 · LISTENING</em>
+                  </div>
+                  <p id="live-user"></p>
+                  <div class="input-level">
+                    <span data-i18n="inputLevel">输入电平</span>
+                    <div id="eq-user" class="eq-bars" style="min-height:24px" aria-hidden="true"></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="live-card live-card-assistant">
+              <div class="card-head">
+                <div>
+                  <p>Speech output</p>
+                  <h2 data-i18n="liveAssistantTitle">助手语音流</h2>
+                </div>
+              </div>
+              <div class="live-card-body live-card-body-stage">
+                <div class="role-stage role-stage-assistant">
+                  <span class="role-badge role-badge-assistant" data-i18n="assistantRole">语音助手 · AI</span>
+                  <div id="mascot-assistant" class="mascot mascot-assistant">
+                    <div class="mascot-face" aria-hidden="true">
+                      <div class="mascot-eyes"><span></span><span></span></div>
+                      <span class="mascot-mouth mascot-mouth-talk"></span>
+                    </div>
+                    <span class="mascot-ear mascot-ear-left" aria-hidden="true"></span>
+                    <span class="mascot-ear mascot-ear-right" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <div class="live-copy assistant-copy">
+                  <div id="assistant-state" class="state-line state-line-assistant">
+                    <span></span>
+                    <em data-i18n="assistantState">正在播放 · SPEAKING</em>
+                  </div>
+                  <div id="eq-assistant" class="eq-bars" style="min-height:30px" aria-hidden="true"></div>
+                  <p id="live-assistant"></p>
+                  <div id="live-player" class="inline-player"></div>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <section class="conversation-panel">
+            <div class="conversation-head">
+              <div>
+                <p>Conversation</p>
+                <h2 data-i18n="conversationTitle">对话记录</h2>
+              </div>
+              <div class="legend-row">
+                <span><i class="legend-user"></i><span data-i18n="userLegend">你</span></span>
+                <span><i class="legend-assistant"></i><span data-i18n="assistantLegend">语音助手</span></span>
+                <strong id="turn-count">0 轮</strong>
+              </div>
+            </div>
+            <div id="conversation" class="conversation-scroll" aria-live="polite"></div>
+          </section>
+        </div>
+
+        <aside class="right-column">
+          <section class="side-panel session-panel">
+            <p>Session</p>
+            <h2 data-i18n="sessionTitle">会话控制</h2>
+            <div class="provider-switch" role="group" aria-label="模型">
+              <button id="provider-doubao" type="button" aria-pressed="true">字节</button>
+              <button id="provider-qwen" type="button" aria-pressed="false">通义千问</button>
+            </div>
+            <button id="call" class="primary-action" type="button">开始通话</button>
+            <button id="clear" class="weak-action" type="button" data-i18n="clearHistory">清空对话历史</button>
+            <div id="search-note" class="side-alert" hidden style="margin-top:14px"></div>
+          </section>
+
+          <section class="side-panel instructions-panel">
+            <div class="side-head-row">
+              <div>
+                <p>Instructions</p>
+                <h2 data-i18n="instructions">系统提示词</h2>
+              </div>
+              <span>System prompt</span>
+            </div>
+            <textarea id="instructions" rows="6"></textarea>
+          </section>
+
+          <section class="side-panel">
+            <div id="greeting-panel">
+              <div class="side-head-row">
+                <div>
+                  <p>Greeting</p>
+                  <h2 data-i18n="greeting">开场白</h2>
+                </div>
+              </div>
+              <textarea id="greeting" rows="4" style="margin-top:14px;width:100%;min-height:88px;resize:vertical;border:1px solid rgba(255,255,255,0.12);border-radius:10px;background:var(--surface-strong);color:var(--text-soft);padding:11px 13px;font-size:13px;line-height:1.55">你好，
+我是豆包
+很高兴为你服务。</textarea>
+              <p class="device-row" style="border:0;padding-top:10px;color:var(--text-muted);font-size:12px" data-i18n="greetingHint">一行一段。前面几行 append，最后一行 commit。</p>
+            </div>
+            <label class="device-row" style="border:0;cursor:pointer">
+              <span data-i18n="aec">回声消除</span>
+              <input id="aec" type="checkbox" checked>
+            </label>
+            <div class="device-row">
+              <span data-i18n="model">模型</span>
+              <input id="model" spellcheck="false" style="width:58%;border:1px solid rgba(255,255,255,0.12);border-radius:9px;background:var(--surface-strong);color:var(--text-soft);padding:8px 10px;font-family:var(--font-mono);font-size:12px">
+            </div>
+            <div class="device-row">
+              <span data-i18n="speaker">音色</span>
+              <input id="speaker" spellcheck="false" style="width:58%;border:1px solid rgba(255,255,255,0.12);border-radius:9px;background:var(--surface-strong);color:var(--text-soft);padding:8px 10px;font-family:var(--font-mono);font-size:12px">
+            </div>
+          </section>
+
+          <section id="replace-panel" class="collapse-panel">
+            <button id="toggle-replace" type="button">
+              <span data-i18n="replace">改口</span>
+              <span id="replace-toggle-label">展开 ▸</span>
+            </button>
+            <div id="replace-body" class="collapse-body" hidden>
+              <p style="margin:0;color:var(--text-muted);font-size:12px;line-height:1.45" data-i18n="replaceHint">通话中插入一句替换回复。</p>
+              <textarea id="replacement" rows="3" style="width:100%;border:1px solid rgba(255,255,255,0.12);border-radius:10px;background:var(--surface-strong);color:var(--text-soft);padding:11px 13px;font-size:13px;line-height:1.55">这是干预回复，
+我来帮你换个说法。</textarea>
+              <button id="replace" class="secondary-action" type="button" disabled data-i18n="sendReplace">发送改口</button>
+            </div>
+          </section>
+
+          <section class="collapse-panel">
+            <button id="toggle-log" type="button">
+              <span><span data-i18n="log">开发者日志</span> <strong id="log-count">0</strong></span>
+              <span id="log-toggle-label">展开 ▸</span>
+            </button>
+            <div id="log" class="developer-log" hidden></div>
+          </section>
+        </aside>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
