@@ -8,13 +8,13 @@
 - `pj_sts_demo` 是连那个级联服务的浏览器控制台。
 - `pj_sts_ui` 管后台进程和连接，不负责说话。
 
-这个目录是另一条链路：一个外部全双工模型，一条 WSS。会话面板可以在字节和通义千问之间切换，两条链路共用同一套通话页。
+这个目录是另一条链路：一个外部全双工模型，一条 WSS。会话面板可以在字节、通义千问和聆芯之间切换。
 
 通义千问走 `session.update`，握手头是 `Authorization: Bearer`，密钥是 `QWEN_API_KEY`。麦克风仍是 16 kHz PCM16，播放 `response.audio.delta` 的 24 kHz PCM16。千问没有开场白和改口。
 
 ## 交换时序
 
-1. 服务端用 `X-Api-Key` 拨上游。浏览器不能自己加这个头，所以密钥只留在 `duplex.env`。
+1. 服务端用 `X-Api-Key` 连接上游，密钥由启动脚本载入服务端环境。
 2. 页面发送 `session.create`：上行 `pcm` / 16 kHz，下行 `pcm_s16le` / 24 kHz。
 3. 收到 `session.created` 后，先把开场白拆成 `speech_text_buffer.append` / `commit`，再开麦克风。
 4. 麦克风每 20 ms 送一帧 320 个 PCM16 样本，事件是 `input_audio_buffer.append`，没有 `event_id`。助手说话时麦克风不关。
@@ -28,17 +28,20 @@
 ## 启动
 
 ```bash
-cp duplex.env.example duplex.env
-# 填 DUPLEX_API_KEY 和 QWEN_API_KEY
 ./start.sh start
 ```
 
-打开 `http://127.0.0.1:8020`。麦克风需要 localhost 或 HTTPS。
+启动脚本从上一级目录的 `doubao.cfg` 和 `qwen.cfg` 读取 `doubao_key` 和 `qwen_key`，并使用 `voice_id` 设置豆包音色。聆芯密钥读取自同级的 `lingx.cfg`（字段 `lingx_key`）。至少配置一家即可启动。可选的 `duplex.env` 用于配置端口、HTTPS 等。首次启动会按锁定版本安装 Node.js 依赖。
+
+默认打开 `http://127.0.0.1:8020`。麦克风需要 localhost 或 HTTPS。最近一次启动的日志在 `logs/duplex.log`。
 
 ```bash
 ./start.sh status
+./start.sh restart
 ./start.sh stop
 npm test
 ```
+
+选择「聆芯」后，服务端创建 harness 会话，并用返回的一次性票据连接 WebSocket。当前浏览器会保存一个随机用户 ID 供下次通话使用。聆芯音色可以在通话前填写音色库编码，也可在 `duplex.env` 中设置 `LINGX_VOICE_CODE`。留空时使用账号默认音色。聆芯从账号读取助手设置。
 
 外放时保持「回声消除」打开，避免扬声器声音被麦克风送回去。耳机可以关掉它，更接近 Python demo 的原始采集。

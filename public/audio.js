@@ -4,7 +4,7 @@ const INPUT_RATE = 16000;
 const INPUT_FRAME_SAMPLES = 320;
 
 /**
- * Capture mic audio and emit 20 ms PCM16 frames at 16 kHz.
+ * Capture mic audio and emit PCM16 frames at 16 kHz.
  * @param {object} options
  * @param {boolean} options.echoCancellation
  * @param {(pcm: Int16Array) => void} options.onFrame
@@ -28,7 +28,7 @@ export async function startMicCapture(options) {
   await context.audioWorklet.addModule("/worklets/capture-processor.js");
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "capture-processor", {
-    processorOptions: { targetRate: INPUT_RATE, frameSamples: INPUT_FRAME_SAMPLES },
+    processorOptions: { targetRate: INPUT_RATE, frameSamples: options.frameSamples ?? INPUT_FRAME_SAMPLES },
   });
   const mute = context.createGain();
   mute.gain.value = 0;
@@ -74,7 +74,7 @@ export class PcmPlayer {
     this.onLevel = options.onLevel ?? null;
     this.context = null;
     this.nextTime = 0;
-    this.sources = new Set();
+    this.sources = new Map();
     this.lead = 0.06;
     this.closed = false;
   }
@@ -92,7 +92,7 @@ export class PcmPlayer {
   /**
    * @param {string} base64
    */
-  enqueueBase64(base64) {
+  enqueueBase64(base64, itemId) {
     if (this.closed || !base64) return;
     this.unlock();
     const floats = this.format === "pcm" ? base64ToFloat32(base64) : pcm16ToFloat32(base64ToPcm16(base64));
@@ -114,20 +114,21 @@ export class PcmPlayer {
     const start = Math.max(now + this.lead, this.nextTime || 0);
     source.start(start);
     this.nextTime = start + buffer.duration;
-    this.sources.add(source);
+    this.sources.set(source, { itemId, end: this.nextTime });
     source.onended = () => this.sources.delete(source);
   }
 
-  flush() {
-    for (const source of this.sources) {
+  flush(itemId) {
+    for (const [source, scheduled] of this.sources) {
+      if (itemId && scheduled.itemId !== itemId) continue;
       try {
         source.stop();
       } catch {
         // Already stopped.
       }
+      this.sources.delete(source);
     }
-    this.sources.clear();
-    this.nextTime = 0;
+    this.nextTime = Math.max(0, ...Array.from(this.sources.values(), (source) => source.end));
     this.onLevel?.(0);
   }
 

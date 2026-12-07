@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 import { publicConfig, readConfig } from "./lib/config.mjs";
+import { bridgeLingx } from "./lib/lingx.mjs";
 import { runVolcSearch } from "./lib/search.mjs";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -144,7 +145,19 @@ server.on("upgrade", (request, socket, head) => {
     socket.destroy();
     return;
   }
-  const provider = url.searchParams.get("provider") === "qwen" ? "qwen" : "doubao";
+  const provider = url.searchParams.get("provider") || "doubao";
+  if (provider === "lingx") {
+    const externalUserId = url.searchParams.get("externalUserId") || "";
+    const voiceCode = (url.searchParams.get("voiceCode") ?? config.lingxVoice).trim();
+    if (!config.lingxApiKey || !/^[A-Za-z0-9._:-]{1,64}$/.test(externalUserId) || voiceCode.length > 64) {
+      socket.end(`HTTP/1.1 ${config.lingxApiKey ? "400 Bad Request" : "401 Unauthorized"}\r\nConnection: close\r\n\r\n`);
+      return;
+    }
+    sockets.handleUpgrade(request, socket, head, (client) => {
+      bridgeLingx(client, { apiKey: config.lingxApiKey, externalUserId, voiceCode });
+    });
+    return;
+  }
   const target = upstreamTarget(provider);
   if (!target) {
     const missing = provider === "qwen" ? "QWEN_API_KEY" : "DUPLEX_API_KEY";
@@ -225,5 +238,6 @@ server.listen(config.port, config.host, () => {
   const protocol = certFile ? "https" : "http";
   console.log(`Duplex UI ready on ${protocol}://${config.host}:${config.port}`);
   console.log(`ByteDance: ${config.ready ? new URL(config.endpointUrl).host : "waiting for DUPLEX_API_KEY"}`);
+  console.log(`Lingx: ${config.lingxApiKey ? "lingx.cn" : "waiting for LINGX_API_KEY"}`);
   console.log(`Qwen: ${config.qwenApiKey ? new URL(config.qwenEndpointUrl).host : "waiting for QWEN_API_KEY"}`);
 });

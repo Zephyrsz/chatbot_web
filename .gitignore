@@ -1,4 +1,5 @@
 node_modules/
 logs/
 duplex.pid
+duplex.pid.lock/
 duplex.env

@@ -29,6 +29,7 @@ const els = {
   turnCount: $("turn-count"),
   providerDoubao: $("provider-doubao"),
   providerQwen: $("provider-qwen"),
+  providerLingx: $("provider-lingx"),
   greetingPanel: $("greeting-panel"),
   replacePanel: $("replace-panel"),
   call: $("call"),
@@ -102,7 +103,7 @@ const STR = {
     collapse: "收起 ▾",
     log: "开发者日志",
     logEmpty: "暂无事件。",
-    needKey: "当前模型还没有 API Key。字节用 DUPLEX_API_KEY，通义千问用 QWEN_API_KEY，写在 duplex.env 后重启页面服务。",
+    needKey: "当前模型还没有 API Key。请检查对应的 .cfg 文件，然后重启服务。",
     wsFail: "WebSocket 连接失败。",
     dropped: "连接已断开。",
     secure: "请用 localhost 或 HTTPS 打开，浏览器才会允许麦克风。",
@@ -169,7 +170,7 @@ const STR = {
     collapse: "Collapse ▾",
     log: "Developer log",
     logEmpty: "No events yet.",
-    needKey: "This model has no API key. Set DUPLEX_API_KEY for ByteDance or QWEN_API_KEY for Qwen in duplex.env, then restart.",
+    needKey: "This model has no API key. Check its .cfg file and restart the service.",
     wsFail: "WebSocket connection failed.",
     dropped: "Connection closed.",
     secure: "Open this page on localhost or HTTPS, or the browser will block the microphone.",
@@ -367,6 +368,8 @@ function upsertHistory(id, role, text, meta = {}) {
 
 function renderConversation() {
   const nearBottom = els.conversation.scrollHeight - els.conversation.scrollTop - els.conversation.clientHeight < 96;
+  els.instructions.readOnly = provider === "lingx";
+  els.model.readOnly = provider === "lingx";
   els.turnCount.textContent = t("turns", history.length);
   els.conversation.replaceChildren();
   if (!history.length) {
@@ -500,10 +503,12 @@ function render() {
   els.call.disabled = phase === "closing" || (phase === "idle" && !current?.ready);
   els.providerDoubao.disabled = connected();
   els.providerQwen.disabled = connected();
+  els.providerLingx.disabled = connected();
   els.providerDoubao.setAttribute("aria-pressed", provider === "doubao" ? "true" : "false");
   els.providerQwen.setAttribute("aria-pressed", provider === "qwen" ? "true" : "false");
-  els.greetingPanel.hidden = provider === "qwen";
-  els.replacePanel.hidden = provider === "qwen";
+  els.providerLingx.setAttribute("aria-pressed", String(provider === "lingx"));
+  els.greetingPanel.hidden = provider !== "doubao";
+  els.replacePanel.hidden = provider !== "doubao";
   els.replace.disabled = phase !== "live";
   els.replaceToggleLabel.textContent = showReplace ? t("collapse") : t("expand");
   els.logToggleLabel.textContent = showLog ? t("collapse") : t("expand");
@@ -512,6 +517,8 @@ function render() {
   for (const field of [els.instructions, els.model, els.speaker, els.greeting, els.aec]) {
     field.disabled = connected();
   }
+  els.instructions.readOnly = provider === "lingx";
+  els.model.readOnly = provider === "lingx";
   els.turnCount.textContent = t("turns", history.length);
 }
 
@@ -581,7 +588,7 @@ function applyEffect(effect) {
   if (effect.type === "send") send(effect.event);
   if (effect.type === "play") {
     try {
-      player?.enqueueBase64(effect.audio);
+      player?.enqueueBase64(effect.audio, effect.itemId);
       assistantChunks.push(effect.audio);
       const pcmBytes = Math.floor((effect.audio.length * 3) / 4);
       const samples = Math.floor(pcmBytes / 2);
@@ -605,7 +612,7 @@ function applyEffect(effect) {
     }
   }
   if (effect.type === "flush") {
-    player?.flush();
+    player?.flush(effect.itemId);
     outputLevel = 0;
     render();
   }
@@ -616,6 +623,10 @@ function applyEffect(effect) {
         liveUser = "";
         userChunks = [];
         recordingUser = true;
+        render();
+      }
+      if (effect.mode === "partial") {
+        liveUser = effect.text;
         render();
       }
       if (effect.mode === "delta") {
@@ -693,8 +704,10 @@ function applyEffect(effect) {
   }
   if (effect.type === "status") {
     phase = effect.status;
+    if (provider === "lingx" && phase === "live") setBannerKey("");
     render();
   }
+  if (effect.type === "queue") setBannerText(lang === "zh" ? `聆芯排队中（位置 ${effect.position ?? "—"}）` : `Lingx queue position ${effect.position ?? "—"}`);
   if (effect.type === "error") setBannerText(effect.message);
   if (effect.type === "log") pushEvent(effect.message);
   if (effect.type === "closed") {
@@ -707,6 +720,10 @@ function handleEffects(effects) {
   for (const effect of effects) {
     if (effect.type === "start-mic") {
       void startMic();
+      continue;
+    }
+    if (effect.type === "stop-mic") {
+      stopMic();
       continue;
     }
     if (effect.type === "function-call") {
@@ -751,13 +768,14 @@ async function startMic() {
   try {
     const capture = await startMicCapture({
       echoCancellation: els.aec.checked,
+      frameSamples: provider === "lingx" ? 1600 : undefined,
       onLevel: (level) => {
         micLevel = level;
         buildEq(els.eqUser, "var(--user)", true, Math.max(0.28, level));
         els.metricMic.textContent = querying ? t("micListening") : t("micLive");
       },
       onFrame: (pcm) => {
-        if (!socket || socket.readyState !== WebSocket.OPEN) return;
+        if (generation !== micGeneration || phase !== "live" || !socket || socket.readyState !== WebSocket.OPEN) return;
         if (socket.bufferedAmount > 65536) return;
         const audio = pcm16ToBase64(pcm);
         if (recordingUser) userChunks.push(audio);
@@ -810,7 +828,8 @@ function hangup() {
     const closeEvent = dialog.sessionCloseEvent();
     if (closeEvent) {
       send(closeEvent);
-      window.setTimeout(() => socket?.close(), 3000);
+      const current = socket;
+      window.setTimeout(() => current.close(), 3000);
       return;
     }
   }
@@ -821,7 +840,8 @@ function hangup() {
 function startCall() {
   const profile = selectedProvider();
   if (!profile?.ready || phase === "live" || phase === "connecting") return;
-  if (config.asrFormat !== "pcm" || !["pcm", "pcm_s16le"].includes(config.ttsFormat)) {
+  const ttsFormat = provider === "lingx" ? "pcm_s16le" : config.ttsFormat;
+  if (provider !== "lingx" && (config.asrFormat !== "pcm" || !["pcm", "pcm_s16le"].includes(ttsFormat))) {
     setBannerKey("badFormat");
     return;
   }
@@ -842,7 +862,7 @@ function startCall() {
 
   player = new PcmPlayer({
     sampleRate: config.outputRate,
-    format: config.ttsFormat,
+    format: ttsFormat,
     onLevel: (level) => {
       outputLevel = level;
       buildEq(els.eqAssistant, "var(--assistant)", true, Math.max(0.3, level));
@@ -857,10 +877,20 @@ function startCall() {
     speaker: els.speaker.value.trim() || profile.speaker,
     asrFormat: config.asrFormat,
     ttsFormat: config.ttsFormat,
-    greeting: provider === "qwen" ? "" : els.greeting.value,
+    greeting: provider === "doubao" ? els.greeting.value : "",
   });
 
-  const url = `${location.origin.replace(/^http/, "ws")}/duplex?provider=${encodeURIComponent(provider)}`;
+  const params = new URLSearchParams({ provider });
+  if (provider === "lingx") {
+    let userId = localStorage.getItem("lingx-external-user-id");
+    if (!userId) {
+      userId = crypto.randomUUID();
+      localStorage.setItem("lingx-external-user-id", userId);
+    }
+    params.set("externalUserId", userId);
+    params.set("voiceCode", els.speaker.value.trim());
+  }
+  const url = `${location.origin.replace(/^http/, "ws")}/duplex?${params}`;
   const current = new WebSocket(url);
   socket = current;
   current.binaryType = "arraybuffer";
@@ -927,9 +957,9 @@ async function boot() {
     config = { ready: false };
   }
   const saved = localStorage.getItem("duplex-provider");
-  provider = saved === "qwen" ? "qwen" : "doubao";
+  provider = ["doubao", "qwen", "lingx"].includes(saved) ? saved : "doubao";
   if (!config.providers?.[provider]?.ready) {
-    provider = config.providers?.doubao?.ready ? "doubao" : config.providers?.qwen?.ready ? "qwen" : "doubao";
+    provider = ["doubao", "qwen", "lingx"].find((id) => config.providers?.[id]?.ready) || "doubao";
   }
   els.instructions.value = config.instructions || "";
   fillProviderFields();
@@ -950,6 +980,7 @@ els.lang.addEventListener("click", () => {
 
 els.providerDoubao.addEventListener("click", () => selectProvider("doubao"));
 els.providerQwen.addEventListener("click", () => selectProvider("qwen"));
+els.providerLingx.addEventListener("click", () => selectProvider("lingx"));
 
 els.call.addEventListener("click", () => {
   if (phase === "idle") startCall();
