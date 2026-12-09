@@ -1,4 +1,4 @@
-import { base64ToFloat32, base64ToPcm16, pcm16ToFloat32 } from "/lib/pcm.mjs";
+import { base64ToFloat32, base64ToPcm16, pcm16ToFloat32 } from "./lib/pcm.mjs";
 
 const INPUT_RATE = 16000;
 const INPUT_FRAME_SAMPLES = 320;
@@ -25,7 +25,7 @@ export async function startMicCapture(options) {
   });
 
   const context = new AudioContext({ latencyHint: "interactive" });
-  await context.audioWorklet.addModule("/worklets/capture-processor.js");
+  await context.audioWorklet.addModule("./worklets/capture-processor.js");
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, "capture-processor", {
     processorOptions: { targetRate: INPUT_RATE, frameSamples: options.frameSamples ?? INPUT_FRAME_SAMPLES },

@@ -1,6 +1,6 @@
-import { createPcm16WavUrl, pcm16ToBase64 } from "/lib/pcm.mjs";
-import { conversationItemCreate, isSearchTool, localToolOutput } from "/lib/protocol.mjs";
-import { createDialog } from "/lib/dialog.mjs";
+import { createPcm16WavUrl, pcm16ToBase64 } from "./lib/pcm.mjs";
+import { conversationItemCreate, isSearchTool, localToolOutput } from "./lib/protocol.mjs";
+import { createDialog } from "./lib/dialog.mjs";
 import { PcmPlayer, startMicCapture } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
@@ -736,7 +736,7 @@ function handleEffects(effects) {
 
 async function requestSearch(argumentsText) {
   try {
-    const response = await fetch("/api/search", {
+    const response = await fetch("./api/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ arguments: argumentsText }),
@@ -890,7 +890,8 @@ function startCall() {
     params.set("externalUserId", userId);
     params.set("voiceCode", els.speaker.value.trim());
   }
-  const url = `${location.origin.replace(/^http/, "ws")}/duplex?${params}`;
+  const url = new URL(`./duplex?${params}`, location.href);
+  url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const current = new WebSocket(url);
   socket = current;
   current.binaryType = "arraybuffer";
@@ -952,7 +953,7 @@ function clearHistory() {
 async function boot() {
   applyLang();
   try {
-    config = await fetch("/api/config").then((response) => response.json());
+    config = await fetch("./api/config").then((response) => response.json());
   } catch {
     config = { ready: false };
   }

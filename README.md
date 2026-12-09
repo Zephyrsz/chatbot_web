@@ -45,3 +45,15 @@ npm test
 选择「聆芯」后，服务端创建 harness 会话，并用返回的一次性票据连接 WebSocket。当前浏览器会保存一个随机用户 ID 供下次通话使用。聆芯音色可以在通话前填写音色库编码，也可在 `duplex.env` 中设置 `LINGX_VOICE_CODE`。留空时使用账号默认音色。聆芯从账号读取助手设置。
 
 外放时保持「回声消除」打开，避免扬声器声音被麦克风送回去。耳机可以关掉它，更接近 Python demo 的原始采集。
+
+## Nginx HTTPS 部署
+
+无影服务器部署目录为 `/app/chat`。应用监听 `127.0.0.1:8020`，由 Nginx 终止 TLS。沿用启动脚本的服务端配置加载方式，部署时在服务器上提供原有的 `duplex.env` 和供应商配置文件。
+
+将 `deploy/nginx/duplex-chat-upgrade.conf` 加入 Nginx 的 `http` 上下文（Ubuntu 可放在 `/etc/nginx/conf.d/`）。将 `deploy/nginx/duplex-chat.conf` 保存到 `/etc/nginx/snippets/`，并在提供该地址的 Nginx `server` 块内加入：
+
+```nginx
+include /etc/nginx/snippets/duplex-chat.conf;
+```
+
+执行 `sudo nginx -t`，通过后执行 `sudo systemctl reload nginx`。入口为 [https://47.236.144.124/chat](https://47.236.144.124/chat)，会跳转到带尾斜杠的 `/chat/`。浏览器需要信任 HTTPS 证书才能正常使用麦克风。
